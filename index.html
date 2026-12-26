@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Trainingsplan</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:light;--bg:#eef0f3;--card:#fff;--ink:#17202c;--mute:#5b6676;--line:#d5dae1;--acc:#1f5fd0;--ok:#19764a}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#12161d;--card:#1c222c;--ink:#eef1f5;--mute:#9aa5b5;--line:#303947;--acc:#77a6ff;--ok:#5cc792}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink);padding:env(safe-area-inset-top) 12px calc(24px + env(safe-area-inset-bottom));max-width:520px;margin-inline:auto}
+h1{font-size:1.5rem;margin:16px 0 4px}
+#status{color:var(--mute);font-size:.85rem;margin:0 0 12px}
+button,input{font:inherit;color:inherit;border:1px solid var(--line);background:var(--card);border-radius:10px;min-height:48px;padding:0 12px}
+nav{display:flex;gap:8px;margin-bottom:12px}
+nav button{flex:1}
+nav .on,.primary{background:var(--acc);border-color:var(--acc);color:var(--card);font-weight:600}
+article{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px}
+h2{font-size:1.15rem;margin:0 0 8px}
+.row{display:grid;grid-template-columns:1fr 56px 90px 56px;gap:8px;align-items:center;margin-bottom:8px}
+.row span{color:var(--mute)}
+.row b{text-align:center;font-size:1.4rem;font-variant-numeric:tabular-nums}
+.row button{font-size:1.5rem;padding:0}
+.done{width:100%}
+.done.saved{background:var(--card);color:var(--ok);border-color:var(--ok)}
+details{margin-top:10px;color:var(--mute)}
+summary{min-height:32px;cursor:pointer}
+svg{width:100%;height:60px;color:var(--acc)}
+input{width:100%;margin-bottom:8px}
+.last{margin:0 0 10px;color:var(--mute);font-size:.9rem}
+.last strong{color:var(--ink)}
+.del{margin-top:8px;color:var(--mute)}
+</style>
+</head>
+<body>
+<h1>Trainingsplan</h1>
+<p id="status"></p>
+<nav id="tabs"></nav>
+<main id="list"></main>
+<article>
+  <details><summary>Übung hinzufügen</summary>
+    <input id="name" placeholder="Name, z. B. Bankdrücken">
+    <button class="primary done" id="add">Hinzufügen</button>
+  </details>
+  <details><summary>Datensicherung</summary>
+    <button class="done" id="export">Sicherung speichern</button>
+    <p>Sicherung wiederherstellen (ersetzt alle Daten):</p>
+    <input id="import" type="file" accept=".json,application/json">
+  </details>
+</article>
+<script>
+const KEY='trainingsplan';
+const $=id=>document.getElementById(id);
+const read=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const write=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+let data={updated:0,ex:[]};
+try{data=JSON.parse(read(KEY))||data}catch(e){}
+let day='A';
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const today=()=>new Date().toLocaleDateString('sv');
+const num=n=>n.toLocaleString('de-DE');
+const status=t=>$('status').textContent=t;
+
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(data));status('Auf dem Handy gespeichert')}
+  catch(e){status('Speichern fehlgeschlagen! Bitte Sicherung erstellen.')}
+  render();
+}
+function chart(h){
+  if(h.length<2) return '';
+  const v=h.map(e=>e.w), min=Math.min(...v), span=Math.max(...v)-min||1;
+  const pts=v.map((w,i)=>`${4+i*292/(v.length-1)},${54-(w-min)/span*48}`).join(' ');
+  return `<svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Gewichtsverlauf"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="3"/></svg>`;
+}
+function row(e,label,field,step,unit){
+  return `<div class="row"><span>${label}</span><button data-id="${e.id}" data-f="${field}" data-s="${-step}" aria-label="${label} verringern">−</button><b>${num(e[field])}${unit}</b><button data-id="${e.id}" data-f="${field}" data-s="${step}" aria-label="${label} erhöhen">+</button></div>`;
+}
+function render(){
+  $('tabs').innerHTML=['A','B','C'].map(d=>`<button data-day="${d}" class="${d===day?'on':''}">Tag ${d}</button>`).join('');
+  $('list').innerHTML=data.ex.filter(e=>e.day===day).map(e=>{
+    const done=e.history.some(h=>h.d===today());
+    const last=e.history.filter(h=>h.d<today()).pop();
+    const info=last?`Letztes Training (${last.d.split('-').reverse().join('.')}): <strong>${num(last.w)} kg, ${last.s} Sätze × ${last.r} Wdh.</strong>`:'Noch kein früheres Training';
+    return `<article><h2>${esc(e.name)}</h2>
+<p class="last">${info}</p>
+${row(e,'Gewicht','w',2.5,' kg')}${row(e,'Sätze','s',1,'')}${row(e,'Wdh.','r',1,'')}
+<button class="done ${done?'saved':'primary'}" data-log="${e.id}">${done?'✓ Heute eingetragen (aktualisieren)':'Training eintragen'}</button>
+<details><summary>Verlauf (${e.history.length})</summary>${chart(e.history)}
+${e.history.slice(-30).reverse().map(h=>`<div>${h.d.split('-').reverse().join('.')}: ${num(h.w)} kg, ${h.s} × ${h.r}</div>`).join('')}
+</details><button class="done del" data-del="${e.id}">Übung löschen</button></article>`;
+  }).join('')||'<article>Noch keine Übung an diesem Tag. Füge unten die erste hinzu.</article>';
+}
+document.addEventListener('click',ev=>{
+  const b=ev.target.closest('button'); if(!b) return;
+  const d=b.dataset, find=id=>data.ex.find(e=>e.id==id);
+  if(d.day){day=d.day;render()}
+  else if(d.f){const e=find(d.id);e[d.f]=Math.max(d.f==='w'?0:1,e[d.f]+Number(d.s));save()}
+  else if(d.log){
+    const e=find(d.log), t=today();
+    e.history=e.history.filter(h=>h.d!==t).concat({d:t,w:e.w,s:e.s,r:e.r});save();
+  }
+  else if(d.del){
+    if(!d.armed){b.dataset.armed=1;b.textContent='Mit Verlauf löschen? Nochmal tippen'}
+    else{data.ex=data.ex.filter(e=>e.id!=d.del);save()}
+  }
+  else if(b.id==='add'){
+    const name=$('name').value.trim(); if(!name) return;
+    data.ex.push({id:Date.now(),name,day,w:20,s:3,r:10,history:[]});$('name').value='';save();
+  }
+  else if(b.id==='export'){
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+    a.download='training-'+today()+'.json';a.click();
+  }
+});
+$('import').addEventListener('change',async ev=>{
+  try{
+    const x=JSON.parse(await ev.target.files[0].text());
+    if(!x.ex.every(e=>e.name&&Array.isArray(e.history))) throw 0;
+    data=x;save();
+  }catch(e){status('Datei konnte nicht gelesen werden')}
+  ev.target.value='';
+});
+render();
+navigator.storage?.persist?.();
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
